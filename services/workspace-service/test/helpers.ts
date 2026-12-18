@@ -143,7 +143,7 @@ export class FakeStorage implements ObjectStorage {
     return [...this.bucket(b).keys()].filter((k) => k.startsWith(prefix));
   }
   async copy(sb: string, sk: string, db: string, dk: string) {
-    if (this.failCopy && this.bucket(db).size >= 1) throw new Error('minio down');
+    if (this.failCopy && this.bucket(db).size >= 1) throw new Error('storage down');
     this.bucket(db).set(dk, this.bucket(sb).get(sk)!);
   }
   async remove(b: string, keys: string[]) {

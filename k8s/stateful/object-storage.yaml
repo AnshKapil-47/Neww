@@ -1,50 +1,54 @@
+# S3-compatible object storage (RustFS). MinIO was replaced because upstream no longer publishes images.
+# Buckets `projects` and `starter-projects` are created idempotently by workspace-service at startup
+# (ensureBuckets), so no init job is needed.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: minio
+  name: object-storage
   namespace: lovable-core
 spec:
   selector:
     matchLabels:
-      app: minio
-  serviceName: minio
+      app: object-storage
+  serviceName: object-storage
   replicas: 1
   template:
     metadata:
       labels:
-        app: minio
+        app: object-storage
     spec:
+      securityContext:
+        fsGroup: 10001   # RustFS runs as uid 10001; lets it write the PVC
       containers:
-        - name: minio
-          image: minio/minio:latest
-          args: [server, /data, --console-address, ":9001"]
+        - name: rustfs
+          image: rustfs/rustfs:1.0.7
           ports:
             - containerPort: 9000
             - containerPort: 9001
           env:
-            - name: MINIO_ROOT_USER
+            - name: RUSTFS_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: app-secrets
-                  key: MINIO_ROOT_USER
-            - name: MINIO_ROOT_PASSWORD
+                  key: S3_ACCESS_KEY
+            - name: RUSTFS_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: app-secrets
-                  key: MINIO_ROOT_PASSWORD
+                  key: S3_SECRET_KEY
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
             limits:
-              cpu: 250m
-              memory: 256Mi
+              cpu: 500m
+              memory: 512Mi
           volumeMounts:
-            - name: minio-data
+            - name: object-storage-data
               mountPath: /data
   volumeClaimTemplates:
     - metadata:
-        name: minio-data
+        name: object-storage-data
       spec:
         accessModes: [ReadWriteOnce]
         resources:
@@ -54,11 +58,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: minio
+  name: object-storage
   namespace: lovable-core
 spec:
   selector:
-    app: minio
+    app: object-storage
   ports:
     - name: api
       port: 9000

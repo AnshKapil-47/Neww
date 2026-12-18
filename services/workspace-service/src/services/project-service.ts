@@ -24,7 +24,7 @@ export class ProjectService {
     try {
       await this.template.initializeProjectFromTemplate(project.id);
     } catch (err) {
-      // Java rolled the DB transaction back; we compensate (MinIO cleanup is done by the template service).
+      // Java rolled the DB transaction back; we compensate (object-storage cleanup is done by the template service).
       await this.projects.purge(project.id);
       throw err;
     }

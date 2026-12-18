@@ -1,17 +1,18 @@
-// Dev helper: uploads a minimal Vite+React starter into MinIO (starter-projects/<TEMPLATE_NAME>/...).
+// Dev helper: uploads a minimal Vite+React starter into the S3-compatible store (starter-projects/<TEMPLATE_NAME>/...).
 // The real template ships with the platform; this is only for local runs and the e2e script.
-import { Client } from 'minio';
+import { CreateBucketCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
-const url = new URL(process.env.MINIO_URL ?? 'http://localhost:9000');
-const bucket = process.env.MINIO_TEMPLATE_BUCKET ?? 'starter-projects';
+const bucket = process.env.S3_TEMPLATE_BUCKET ?? 'starter-projects';
 const name = process.env.TEMPLATE_NAME ?? 'react-vite-tailwind-daisyui-starter';
 
-const client = new Client({
-  endPoint: url.hostname,
-  port: Number(url.port || 80),
-  useSSL: url.protocol === 'https:',
-  accessKey: process.env.MINIO_ACCESS_KEY ?? 'minioadmin',
-  secretKey: process.env.MINIO_SECRET_KEY ?? 'minioadmin',
+const client = new S3Client({
+  endpoint: process.env.S3_ENDPOINT ?? 'http://localhost:9000',
+  region: process.env.S3_REGION ?? 'us-east-1',
+  forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
+  credentials: {
+    accessKeyId: process.env.S3_ACCESS_KEY ?? 'rustfsadmin',
+    secretAccessKey: process.env.S3_SECRET_KEY ?? 'rustfsadmin',
+  },
 });
 
 const files = {
@@ -23,8 +24,12 @@ const files = {
   'src/index.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n',
 };
 
-if (!(await client.bucketExists(bucket))) await client.makeBucket(bucket);
+try {
+  await client.send(new HeadBucketCommand({ Bucket: bucket }));
+} catch {
+  await client.send(new CreateBucketCommand({ Bucket: bucket }));
+}
 for (const [path, content] of Object.entries(files)) {
-  await client.putObject(bucket, `${name}/${path}`, Buffer.from(content), Buffer.byteLength(content));
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: `${name}/${path}`, Body: Buffer.from(content) }));
 }
 console.log(`seeded ${Object.keys(files).length} files into ${bucket}/${name}/`);

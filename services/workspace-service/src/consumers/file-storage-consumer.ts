@@ -12,7 +12,7 @@ type Logger = { info(o: unknown, m?: string): void; error(o: unknown, m?: string
 /**
  * Port of FileStorageConsumer (saga participant).
  *  1. already processed (idempotency)  -> re-send success
- *  2. MinIO put + [project_files upsert, processed_events insert] in one DB transaction
+ *  2. Object-storage put + [project_files upsert, processed_events insert] in one DB transaction
  *  3. publish FileStoreResponseEvent (only after the DB commit)
  * Business failures become `success=false` responses; infrastructure failures while publishing
  * throw, so Kafka redelivers and the idempotency check makes the retry safe.

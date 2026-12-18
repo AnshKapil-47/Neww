@@ -112,7 +112,7 @@ describe('projects', () => {
 describe('files', () => {
   beforeEach(seedProject);
 
-  it('content is read from MinIO as text/plain; viewers allowed, strangers not', async () => {
+  it('content is read from object storage as text/plain; viewers allowed, strangers not', async () => {
     const res = await get('/projects/1/files/content?path=src/App.tsx', VIEWER);
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/plain');

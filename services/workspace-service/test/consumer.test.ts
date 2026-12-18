@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 
 describe('FileStorageConsumer (saga participant)', () => {
-  it('stores the file in MinIO at <projectId>/<path>, indexes it, records the saga, replies success', async () => {
+  it('stores the file in object storage at <projectId>/<path>, indexes it, records the saga, replies success', async () => {
     await h.consumer.handle(request({ filePath: '/src/new.ts' })); // leading slash is stripped
     expect(h.storage.bucket('projects').get('1/src/new.ts')).toBe('export const x = 1;');
     expect(h.db.files.some((f) => f.path === 'src/new.ts' && f.objectKey === '1/src/new.ts')).toBe(true);

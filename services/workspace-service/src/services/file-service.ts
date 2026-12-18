@@ -34,7 +34,7 @@ export class FileService {
   }
 
   /**
-   * Saga step (FileStorageConsumer): write to MinIO, then upsert project_files + processed_events in a
+   * Saga step (FileStorageConsumer): write to object storage, then upsert project_files + processed_events in a
    * single DB transaction. Object key format `<projectId>/<cleanPath>` as in Java.
    */
   async storeFile(projectId: number, path: string, content: string, sagaId: string): Promise<'recorded' | 'duplicate'> {

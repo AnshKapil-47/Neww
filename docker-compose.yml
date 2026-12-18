@@ -49,18 +49,18 @@ services:
       timeout: 10s
       retries: 20
 
-  # S3-compatible object store on :9000 (service name kept as "minio": MINIO_URL points here).
-  # MinIO stopped publishing images to Docker Hub/Quay, so the default is RustFS, which speaks the same
-  # S3 API the `minio` npm client uses. Override with S3_IMAGE (e.g. a self-built MinIO) if you have one.
+  # S3-compatible object store (RustFS) on :9000, console on :9001. Pinned: MinIO stopped publishing images.
   # Buckets (projects, starter-projects) are created idempotently by workspace-service at startup.
-  minio:
-    image: ${S3_IMAGE:-rustfs/rustfs:latest}
+  object-storage:
+    image: ${S3_IMAGE:-rustfs/rustfs:1.0.7}
     environment:
-      RUSTFS_ACCESS_KEY: minioadmin
-      RUSTFS_SECRET_KEY: minioadmin
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
     ports: ['9000:9000', '9001:9001']
-    volumes: [miniodata:/data]
+    volumes: [objectdata:/data]
+
+
 
 volumes:
   pgdata:
-  miniodata:
+  objectdata:

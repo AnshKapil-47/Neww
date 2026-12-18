@@ -44,7 +44,7 @@ export class TemplateService {
         sourceKeys.map((key) => ({ path: key.slice(prefix.length), objectKey: `${projectId}/${key.slice(prefix.length)}` })),
       );
     } catch (err) {
-      // MinIO is not transactional: remove what we copied so a failed create leaves nothing behind.
+      // Object storage is not transactional: remove what we copied so a failed create leaves nothing behind.
       await this.storage.remove(targetBucket, copied).catch((e) => this.log.warn({ e }, 'template cleanup failed'));
       throw err;
     }

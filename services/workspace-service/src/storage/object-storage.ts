@@ -1,6 +1,16 @@
-import { Client } from 'minio';
+import {
+  CopyObjectCommand,
+  CreateBucketCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  ListBucketsCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 
-/** Seam over MinIO so services are testable without a server. */
+/** Seam over S3-compatible storage (RustFS locally, any S3 endpoint elsewhere) so services are testable without a server. */
 export interface ObjectStorage {
   putText(bucket: string, key: string, content: string, contentType: string): Promise<void>;
   /** Returns null when the object does not exist. */
@@ -11,69 +21,95 @@ export interface ObjectStorage {
   ping(): Promise<void>;
 }
 
-export interface MinioSettings {
-  url: string;
+export interface S3Settings {
+  endpoint: string;
   accessKey: string;
   secretKey: string;
+  region: string;
+  forcePathStyle: boolean;
 }
 
-export class MinioObjectStorage implements ObjectStorage {
-  private readonly client: Client;
+function errName(err: unknown): string {
+  const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+  return e.name ?? e.Code ?? '';
+}
+function errStatus(err: unknown): number | undefined {
+  return (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+}
 
-  constructor(settings: MinioSettings) {
-    const u = new URL(settings.url);
-    const useSSL = u.protocol === 'https:';
-    this.client = new Client({
-      endPoint: u.hostname,
-      port: u.port ? Number(u.port) : useSSL ? 443 : 80,
-      useSSL,
-      accessKey: settings.accessKey,
-      secretKey: settings.secretKey,
+export class S3ObjectStorage implements ObjectStorage {
+  private readonly client: S3Client;
+
+  constructor(settings: S3Settings) {
+    this.client = new S3Client({
+      endpoint: settings.endpoint,
+      region: settings.region,
+      forcePathStyle: settings.forcePathStyle,
+      credentials: { accessKeyId: settings.accessKey, secretAccessKey: settings.secretKey },
     });
   }
 
   async putText(bucket: string, key: string, content: string, contentType: string): Promise<void> {
-    const body = Buffer.from(content, 'utf8');
-    await this.client.putObject(bucket, key, body, body.length, { 'Content-Type': contentType });
+    await this.client.send(
+      new PutObjectCommand({ Bucket: bucket, Key: key, Body: Buffer.from(content, 'utf8'), ContentType: contentType }),
+    );
   }
 
   async getText(bucket: string, key: string): Promise<string | null> {
     try {
-      const stream = await this.client.getObject(bucket, key);
-      const chunks: Buffer[] = [];
-      for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
-      return Buffer.concat(chunks).toString('utf8');
+      const res = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      return (await res.Body?.transformToString('utf-8')) ?? '';
     } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === 'NoSuchKey' || code === 'NotFound') return null;
+      if (errName(err) === 'NoSuchKey' || errName(err) === 'NotFound' || errStatus(err) === 404) return null;
       throw err;
     }
   }
 
   async listKeys(bucket: string, prefix: string): Promise<string[]> {
     const keys: string[] = [];
-    for await (const item of this.client.listObjectsV2(bucket, prefix, true)) {
-      if (item.name) keys.push(item.name);
-    }
+    let token: string | undefined;
+    do {
+      const res = await this.client.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const o of res.Contents ?? []) if (o.Key) keys.push(o.Key);
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
     return keys;
   }
 
   async copy(srcBucket: string, srcKey: string, destBucket: string, destKey: string): Promise<void> {
-    await this.client.copyObject(destBucket, destKey, `/${srcBucket}/${srcKey}`);
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: destBucket,
+        Key: destKey,
+        CopySource: encodeURIComponent(`${srcBucket}/${srcKey}`).replace(/%2F/g, '/'),
+      }),
+    );
   }
 
   async remove(bucket: string, keys: string[]): Promise<void> {
-    if (keys.length > 0) await this.client.removeObjects(bucket, keys);
+    for (let i = 0; i < keys.length; i += 1000) {
+      const batch = keys.slice(i, i + 1000);
+      await this.client.send(
+        new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }),
+      );
+    }
   }
 
   async ping(): Promise<void> {
-    await this.client.listBuckets();
+    await this.client.send(new ListBucketsCommand({}));
   }
 
   /** Idempotent; replaces the "create buckets" init job so the service works against any S3 endpoint. */
   async ensureBuckets(buckets: string[]): Promise<void> {
-    for (const bucket of buckets) {
-      if (!(await this.client.bucketExists(bucket))) await this.client.makeBucket(bucket);
+    for (const Bucket of buckets) {
+      try {
+        await this.client.send(new HeadBucketCommand({ Bucket }));
+      } catch (err) {
+        if (errStatus(err) !== 404 && errName(err) !== 'NotFound' && errName(err) !== 'NoSuchBucket') throw err;
+        await this.client.send(new CreateBucketCommand({ Bucket }));
+      }
     }
   }
 }

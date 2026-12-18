@@ -13,6 +13,8 @@ export interface KeyValueStore {
 export interface DeploymentSettings {
   baseDomain: string;
   proxyPort: string;
+  /** bucket holding `<projectId>/<path>` objects (same as S3_PROJECT_BUCKET) */
+  projectBucket: string;
 }
 
 export interface DeploymentDeps {
@@ -85,19 +87,22 @@ export class DeploymentService {
   }
 
   private async claimAndStartNewPod(projectId: number, domain: string): Promise<void> {
-    const { runtime, log } = this.deps;
+    const deps = this.deps;
+    const { runtime, log } = deps;
     const pod = await this.claimIdlePod(projectId);
     const podName = pod.name;
     log.info({ podName, projectId }, 'claimed pod');
 
     try {
-      // Step 1: sync project files from MinIO (blocking)
-      await runtime.exec(podName, 'syncer', ['sh', '-c', `rm -rf /app/* && mc mirror --overwrite myminio/projects/${projectId}/ /app/`]);
-      // Step 2: keep watching MinIO for changes (background)
+      // Step 1: initial sync from object storage (blocking). `rclone copy` never deletes anything in /app;
+      // the rm only clears leftovers of a previous tenant BEFORE node_modules/logs exist.
+      const src = `s3:${deps.settings.projectBucket}/${projectId}/`;
+      await runtime.exec(podName, 'syncer', ['sh', '-c', `rm -rf /app/* && rclone copy ${src} /app/`]);
+      // Step 2: background poll loop replacing `mc mirror --watch` (copy --update: never deletes node_modules/logs)
       await runtime.exec(
         podName,
         'syncer',
-        ['sh', '-c', `sh -c 'mc mirror --overwrite --watch myminio/projects/${projectId}/ /app/ >> /app/sync.log 2>&1 &'`],
+        ['sh', '-c', `sh -c 'while true; do rclone copy --update ${src} /app/ >> /app/sync.log 2>&1; sleep 2; done &'`],
         { background: true },
       );
       // Step 3: pre-cached node_modules, npm install (delta only), then Vite in the background

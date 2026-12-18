@@ -74,7 +74,7 @@ beforeEach(() => {
   svc = new DeploymentService({
     runtime,
     store,
-    settings: { baseDomain: 'localhost', proxyPort: '8090' },
+    settings: { baseDomain: 'localhost', proxyPort: '8090', projectBucket: 'projects' },
     log,
     sleep: async (ms) => void sleeps.push(ms),
   });
@@ -92,11 +92,11 @@ describe('DeploymentService', () => {
 
   it('port 80 gives a URL without the port', async () => {
     runtime.busy = [pod('r')];
-    const s = new DeploymentService({ runtime, store, settings: { baseDomain: 'previews.example.com', proxyPort: '80' }, log });
+    const s = new DeploymentService({ runtime, store, settings: { baseDomain: 'previews.example.com', proxyPort: '80', projectBucket: 'projects' }, log });
     expect((await s.deploy(1)).previewUrl).toBe('http://project-1.previews.example.com');
   });
 
-  it('claims an idle pod, syncs from MinIO, starts Vite, waits for "Local:", registers the route', async () => {
+  it('claims an idle pod, syncs from object storage, starts Vite, waits for "Local:", registers the route', async () => {
     runtime.idle = [pod('idle-1')];
     const res = await svc.deploy(42);
     expect(res.previewUrl).toBe('http://project-42.localhost:8090');
@@ -104,9 +104,9 @@ describe('DeploymentService', () => {
 
     const [sync, watch, start] = runtime.execs;
     expect(sync).toMatchObject({ container: 'syncer' });
-    expect(sync!.cmd).toContain('rm -rf /app/* && mc mirror --overwrite myminio/projects/42/ /app/');
+    expect(sync!.cmd).toContain('rm -rf /app/* && rclone copy s3:projects/42/ /app/');
     expect(watch).toMatchObject({ container: 'syncer', opts: { background: true } });
-    expect(watch!.cmd).toContain('mc mirror --overwrite --watch myminio/projects/42/ /app/');
+    expect(watch!.cmd).toContain('while true; do rclone copy --update s3:projects/42/ /app/ >> /app/sync.log 2>&1; sleep 2; done');
     expect(start).toMatchObject({ container: 'runner', opts: { background: true } });
     expect(start!.cmd).toContain('npm install --legacy-peer-deps');
     expect(start!.cmd).toContain('npm run dev -- --host 0.0.0.0 --port 5173');
@@ -134,7 +134,7 @@ describe('DeploymentService', () => {
 
   it('failure after claiming deletes the pod and reports the project id', async () => {
     runtime.idle = [pod('idle-1')];
-    runtime.failExec = (cmd) => cmd.includes('mc mirror --overwrite myminio/projects/9/');
+    runtime.failExec = (cmd) => cmd.includes('rclone copy s3:projects/9/ /app/') && !cmd.includes('while');
     await expect(svc.deploy(9)).rejects.toMatchObject({
       statusCode: 500,
       message: expect.stringContaining('Failed to deploy project 9'),

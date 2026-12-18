@@ -24,7 +24,7 @@ import { FileService } from './services/file-service.js';
 import { MemberService } from './services/member-service.js';
 import { ProjectService } from './services/project-service.js';
 import { TemplateService } from './services/template-service.js';
-import { MinioObjectStorage } from './storage/object-storage.js';
+import { S3ObjectStorage } from './storage/object-storage.js';
 
 const config = loadConfig();
 
@@ -32,10 +32,12 @@ const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: conf
 const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
 const kafka = createKafka('workspace-service', config.KAFKA_BROKERS);
 const publisher = new KafkaPublisher(kafka);
-const storage = new MinioObjectStorage({
-  url: config.MINIO_URL,
-  accessKey: config.MINIO_ACCESS_KEY,
-  secretKey: config.MINIO_SECRET_KEY,
+const storage = new S3ObjectStorage({
+  endpoint: config.S3_ENDPOINT,
+  accessKey: config.S3_ACCESS_KEY,
+  secretKey: config.S3_SECRET_KEY,
+  region: config.S3_REGION,
+  forcePathStyle: config.S3_FORCE_PATH_STYLE,
 });
 
 const projectRepo = new PrismaProjectRepository(prisma);
@@ -62,17 +64,17 @@ const app = await buildApp({
     postgres: () => prisma.$queryRaw`SELECT 1`,
     redis: () => redis.ping(),
     kafka: () => kafkaHealthy(kafka),
-    minio: () => storage.ping(),
+    storage: () => storage.ping(),
   },
   routes: async (instance) => {
     const log = instance.log;
     const template = new TemplateService(
       storage,
       fileRepo,
-      { templateBucket: config.MINIO_TEMPLATE_BUCKET, targetBucket: config.MINIO_PROJECT_BUCKET, templateName: config.TEMPLATE_NAME },
+      { templateBucket: config.S3_TEMPLATE_BUCKET, targetBucket: config.S3_PROJECT_BUCKET, templateName: config.TEMPLATE_NAME },
       log,
     );
-    const files = new FileService(projectRepo, fileRepo, storage, config.MINIO_PROJECT_BUCKET);
+    const files = new FileService(projectRepo, fileRepo, storage, config.S3_PROJECT_BUCKET);
     const deployment = new DeploymentService({
       runtime: new KubernetesPodRuntime(config.PREVIEW_NAMESPACE),
       store: {
@@ -80,7 +82,7 @@ const app = await buildApp({
         setNx: async (key, value, ttl) => (await redis.set(key, value, 'EX', ttl, 'NX')) === 'OK',
         del: async (key) => void (await redis.del(key)),
       },
-      settings: { baseDomain: config.PREVIEW_DOMAIN, proxyPort: config.PREVIEW_PROXY_PORT },
+      settings: { baseDomain: config.PREVIEW_DOMAIN, proxyPort: config.PREVIEW_PROXY_PORT, projectBucket: config.S3_PROJECT_BUCKET },
       log,
     });
     await instance.register(
@@ -92,7 +94,7 @@ const app = await buildApp({
       }),
     );
 
-    await storage.ensureBuckets([config.MINIO_PROJECT_BUCKET, config.MINIO_TEMPLATE_BUCKET]);
+    await storage.ensureBuckets([config.S3_PROJECT_BUCKET, config.S3_TEMPLATE_BUCKET]);
 
     // Kafka saga participant
     await publisher.connect();

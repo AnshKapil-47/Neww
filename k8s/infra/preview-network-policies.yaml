@@ -38,7 +38,7 @@ spec:
         - protocol: TCP
           port: 53
 
-    # 2. ALLOW Syncer to talk to MinIO in lovable-core
+    # 2. ALLOW Syncer to talk to object storage in lovable-core
     - to:
         - namespaceSelector:
             matchLabels:

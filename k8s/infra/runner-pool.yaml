@@ -61,23 +61,32 @@ spec:
               memory: "1Gi"
               cpu: "500m"
 
-        # 2. THE SYNCER (MinIO mc)
+        # 2. THE SYNCER (rclone). Replaces `minio/mc`: workspace-service execs `rclone copy s3:<bucket>/<projectId>/ /app/`
+        #    and a background `copy --update` loop. Remote "s3" is configured purely via env (no config file).
         - name: syncer
-          image: minio/mc
+          image: rclone/rclone:1.76.1
           command: ["/bin/sh", "-c", "sleep infinity"]
           env:
-            - name: MINIO_USER
+            - name: RCLONE_CONFIG_S3_TYPE
+              value: s3
+            - name: RCLONE_CONFIG_S3_PROVIDER
+              value: Other
+            - name: RCLONE_CONFIG_S3_ENDPOINT
+              value: http://object-storage.lovable-core.svc.cluster.local:9000
+            - name: RCLONE_CONFIG_S3_REGION
+              value: us-east-1
+            - name: RCLONE_CONFIG_S3_FORCE_PATH_STYLE
+              value: "true"
+            - name: RCLONE_CONFIG_S3_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: app-secrets
-                  key: MINIO_ROOT_USER
-            - name: MINIO_PASS
+                  key: S3_ACCESS_KEY
+            - name: RCLONE_CONFIG_S3_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: app-secrets
-                  key: MINIO_ROOT_PASSWORD
-            - name: MC_HOST_myminio
-              value: "http://$(MINIO_USER):$(MINIO_PASS)@minio.lovable-core.svc.cluster.local:9000"
+                  key: S3_SECRET_KEY
           volumeMounts:
             - name: workspace
               mountPath: /app

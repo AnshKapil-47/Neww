@@ -16,17 +16,17 @@ spec:
               kubernetes.io/metadata.name: lovable-core
 
 ---
-# 2. NEW POLICY: Allow Previews to talk to MinIO (for file storage)
+# 2. NEW POLICY: Allow Previews to talk to object storage (RustFS, for file storage)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-previews-to-minio
+  name: allow-previews-to-object-storage
   namespace: lovable-core
 spec:
-  # Target ONLY the MinIO pod (adjust matchLabels if your MinIO pod label is different)
+  # Target ONLY the object-storage pod
   podSelector: 
     matchLabels:
-      app: minio # or statefulset.kubernetes.io/pod-name: minio-0
+      app: object-storage
   policyTypes:
     - Ingress
   ingress:
