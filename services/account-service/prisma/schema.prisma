@@ -1,0 +1,59 @@
+// Port of the Java account-service entities (same table/column names Spring's naming strategy
+// produced). This project uses FRESH databases managed by Prisma migrations:
+//   dev:    pnpm --filter @lovable/account-service migrate:dev -- --name <change>
+//   deploy: prisma migrate deploy   (never `db push`, never against the old Java databases)
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               BigInt         @id @default(autoincrement())
+  username         String?        @db.VarChar(255)
+  password         String?        @db.VarChar(255)
+  name             String?        @db.VarChar(255)
+  stripeCustomerId String?        @unique @map("stripe_customer_id") @db.VarChar(255)
+  createdAt        DateTime?      @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime?      @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  subscriptions    Subscription[]
+
+  @@map("users")
+}
+
+model Plan {
+  id              BigInt         @id @default(autoincrement())
+  name            String?        @db.VarChar(255)
+  stripePriceId   String?        @unique @map("stripe_price_id") @db.VarChar(255)
+  maxProjects     Int?           @map("max_projects")
+  maxTokensPerDay Int?           @map("max_tokens_per_day")
+  maxPreviews     Int?           @map("max_previews")
+  unlimitedAi     Boolean?       @map("unlimited_ai")
+  active          Boolean?
+  subscriptions   Subscription[]
+
+  @@map("plan")
+}
+
+model Subscription {
+  id                   BigInt    @id @default(autoincrement())
+  userId               BigInt    @map("user_id")
+  planId               BigInt    @map("plan_id")
+  status               String?   @db.VarChar(255) // SubscriptionStatus name
+  stripeSubscriptionId String?   @map("stripe_subscription_id") @db.VarChar(255)
+  currentPeriodStart   DateTime? @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd     DateTime? @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd    Boolean?  @map("cancel_at_period_end")
+  createdAt            DateTime? @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime? @map("updated_at") @db.Timestamptz(6)
+  user                 User      @relation(fields: [userId], references: [id])
+  plan                 Plan      @relation(fields: [planId], references: [id])
+
+  @@map("subscription")
+}
