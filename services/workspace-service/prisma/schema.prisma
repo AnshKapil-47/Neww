@@ -1,0 +1,64 @@
+// Port of the Java workspace-service entities. Fresh database managed by Prisma migrations
+// (`pnpm --filter @lovable/workspace-service migrate:dev -- --name <change>`).
+// Improvements over Hibernate's output: DB-side timestamp defaults and a UNIQUE(project_id, path)
+// on project_files (Java could create duplicate rows for the same path under concurrency).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Project {
+  id        BigInt          @id @default(autoincrement())
+  name      String          @db.VarChar(255)
+  isPublic  Boolean         @default(false) @map("is_public")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime?       @map("deleted_at") @db.Timestamptz(6)
+  members   ProjectMember[]
+  files     ProjectFile[]
+
+  @@index([updatedAt(sort: Desc), deletedAt], map: "idx_projects_updated_at_desc")
+  @@index([deletedAt, updatedAt(sort: Desc)], map: "idx_projects_deleted_at_updated_at_desc")
+  @@index([deletedAt], map: "idx_project_deleted_at")
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId   BigInt    @map("project_id")
+  userId      BigInt    @map("user_id")
+  projectRole String    @map("project_role") @db.VarChar(255) // EDITOR | VIEWER | OWNER
+  invitedAt   DateTime? @map("invited_at") @db.Timestamptz(6)
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz(6)
+  project     Project   @relation(fields: [projectId], references: [id])
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model ProjectFile {
+  id             BigInt   @id @default(autoincrement())
+  projectId      BigInt   @map("project_id")
+  path           String
+  minioObjectKey String?  @map("minio_object_key") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project        Project  @relation(fields: [projectId], references: [id])
+
+  @@unique([projectId, path])
+  @@map("project_files")
+}
+
+/** Saga idempotency log (FileStorageConsumer). */
+model ProcessedEvent {
+  sagaId      String   @id @map("saga_id") @db.VarChar(255)
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamp(6)
+
+  @@map("processed_events")
+}
