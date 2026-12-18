@@ -154,6 +154,7 @@ describe('CORS (Java CorsConfig)', () => {
     const denied = await app.inject({ method: 'GET', url: '/workspace/x', headers: { origin: ORIGIN } });
     expect(denied.statusCode).toBe(401);
     expect(denied.headers['access-control-allow-origin']).toBe(ORIGIN); // so the browser can read the 401
+    expect(denied.headers['access-control-expose-headers']).toContain('x-request-id');
   });
 });
 

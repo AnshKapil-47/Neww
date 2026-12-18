@@ -19,8 +19,14 @@ export const envSchema = z.object({
   /** Java `app.security.public-routes` (decided: only account auth + webhooks). Ant patterns, prefix excluded. */
   PUBLIC_ROUTES: envList(['/account/auth/**', '/account/webhooks/**']),
 
-  /** Java CorsConfig origins. */
-  CORS_ORIGINS: envList(['http://doprogram.xyz', 'http://www.doprogram.xyz', 'http://localhost:5173']),
+  /** Java CorsConfig origins (doprogram.xyz + localhost:5173) plus the local variants the new frontend/ uses. Add https origins here when the site gets TLS. */
+  CORS_ORIGINS: envList([
+    'http://doprogram.xyz',
+    'http://www.doprogram.xyz',
+    'http://localhost:5173', // frontend/ dev server (vite)
+    'http://127.0.0.1:5173',
+    'http://localhost:4173', // frontend/ `vite preview`
+  ]),
 });
 
 export type Config = z.output<typeof envSchema>;

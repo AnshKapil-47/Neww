@@ -60,6 +60,7 @@ export async function buildGateway(opts: GatewayOptions): Promise<FastifyInstanc
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // allowedHeaders omitted: the plugin reflects Access-Control-Request-Headers (== Java allowedHeaders "*")
     credentials: true,
+    exposedHeaders: ['x-request-id'], // lets the frontend show a request id when reporting errors
     maxAge: 3600,
   });
 

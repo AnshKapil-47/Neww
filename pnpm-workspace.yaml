@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - services/*
+  - frontend
 
 # pnpm 11: build scripts must be explicitly allowed.
 allowBuilds:

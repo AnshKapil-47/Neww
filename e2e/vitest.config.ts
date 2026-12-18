@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     root: import.meta.dirname,
     include: ['*.e2e.test.ts'],
+    server: { deps: { inline: [/frontend/] } },
     globalSetup: ['./global-setup.ts'],
     pool: 'forks', // children inherit the env set by global-setup
     fileParallelism: false,
