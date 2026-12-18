@@ -1,0 +1,25 @@
+{
+  "name": "@lovable/preview-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@lovable/common": "workspace:*",
+    "http-proxy": "^1.18.1",
+    "ioredis": "^6.2.0",
+    "pino": "^9.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/http-proxy": "^1.17.16",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}
