@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+  - services/*
+
+# pnpm 11: build scripts must be explicitly allowed.
+allowBuilds:
+  esbuild: true
+  '@prisma/client': true
+  '@prisma/engines': true
+  prisma: true

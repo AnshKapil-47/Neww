@@ -1,0 +1,159 @@
+# Migration notes: Java/Spring → TypeScript/Fastify/Gemini
+
+Status: **Phases 1 (scaffold + `common`) and 2 (account-service) done.** Phase 3 (workspace-service) next.
+
+**Decided (owner, after phase 2):** context paths `/account`, `/workspace`, `/intelligence`; ports 9050/9020/9030/8080; DBs `account_db`, `workspace_db`, `intelligence_db`; public routes `/account/auth/**` and `/account/webhooks/**`; local Kafka `localhost:29092`, Redis `redis://localhost:6379`, MinIO `http://localhost:9000` (minioadmin/minioadmin). These are final defaults (env-overridable), not assumptions; where 1.2/1.6 below still say "assumption", read "decided".
+
+## 0. Repo layout and safety
+
+- Converted **in place**: the TS project lives at the repo root; the original Java modules were moved with `git mv`
+  to `legacy-java/` (read-only reference, to be deleted only after the owner confirms the port is done).
+- Git baseline: tag `java-baseline` = last commit before the conversion. Read old files with
+  `git show java-baseline:<path>` (paths are the *original* ones, e.g. `account-service/pom.xml`).
+- The `origin` remote (github.com/AnshKapil-47/distributed-lovable) was **removed**; nothing is ever pushed.
+- `k8s/` and `.github/workflows/` stay in place and are rewritten in phase 7.
+- (An earlier draft built under `ts/`; all references to `ts/` below mean the repo root.)
+
+## 1. Inventory of the Java system
+
+### 1.1 Endpoints (as read from the controllers)
+
+| Service | Method + path (Java) | Auth in Java | Notes |
+|---|---|---|---|
+| account | `POST /auth/signup` | public | body `{username(@Email), name(1..30), password(4..50)}` → `AuthResponse{token,user{id,username,name}}`, 200. Duplicate → 400 `User already exists with username: X` |
+| account | `POST /auth/login` | public | Spring `AuthenticationManager` + BCrypt; bad creds → 401 `Authentication failed: ...` |
+| account | `GET /api/me/subscription` | JWT | → `SubscriptionResponse{plan,status,currentPeriodEnd,tokensUsedThisCycle}`; no active sub → empty `Subscription` mapped (all nulls) |
+| account | `POST /api/payments/checkout` | JWT | `{planId}` → `{checkoutUrl}` |
+| account | `POST /api/payments/portal` | JWT | → `{portalUrl}`; no Stripe customer → 400 |
+| account | `POST /webhooks/payment` | public | raw body + `Stripe-Signature` |
+| account | `GET /internal/v1/users/{id}` | open (`/internal/**` permitAll) | → `UserDto`; 404 `User with id N` |
+| account | `GET /internal/v1/users/by-email?email=` | open | `Optional<UserDto>` → 200 + empty body when absent |
+| account | `GET /internal/v1/billing/current-plan` | open, **but uses the forwarded JWT's user** | → `PlanDto` |
+| workspace | `GET /projects`, `POST /projects` (201), `GET/PATCH/DELETE /projects/{id}` (DELETE 204), `POST /projects/{id}/deploy` → `{previewUrl}` | JWT | |
+| workspace | `GET /projects/{projectId}/files` → `FileTreeDto`; `GET .../files/content?path=` → text | JWT | `path` is a **query param** |
+| workspace | `GET/POST /projects/{projectId}/members`, `PATCH/DELETE .../members/{memberId}` | JWT | |
+| workspace | `GET /internal/v1/projects/{id}/files/tree`, `.../files/content?path=`, `.../permissions/check?permission=EDIT` | JWT (only `/actuator/**` is public) | `permission` is the Java enum **name** |
+| intelligence | `POST /chat/stream` `{message, projectId}` → SSE of `StreamResponse{text}` | JWT + `canEditProject` | |
+| intelligence | `GET /chat/projects/{projectId}` → `ChatResponse[]` | JWT | |
+
+### 1.2 Context paths (inferred, **important**)
+
+The Feign clients use `path="/account"` / `"/workspace"`, the k8s probes hit `/account/actuator/health`,
+`/workspace/actuator/health`, `/intelligence/actuator/health`. So each Spring service runs with
+`server.servlet.context-path=/<name>` and the gateway forwards `/<name>/**` unchanged. **Every real URL the
+frontend uses is therefore prefixed**, e.g. `POST /account/auth/login`, `GET /workspace/projects`,
+`POST /intelligence/chat/stream`.
+
+TS decision: each service mounts all routes under `CONTEXT_PATH` (defaults `/account`, `/workspace`,
+`/intelligence`), gateway proxies by prefix with no rewrite. Assumption — verify against the config repo
+(`spring.cloud.gateway.routes`). Ports from k8s: account 9050, workspace 9020, intelligence 9030, gateway 8080.
+
+### 1.3 Entities / tables (Hibernate default naming → snake_case)
+
+`users`, `plan`, `subscription` (account); `projects`, `project_members` (PK project_id,user_id),
+`project_files`, `processed_events` (workspace; `Preview` is not an entity); `chat_sessions` (PK project_id,user_id),
+`chat_messages`, `chat_events`, `usage_logs` (unique user_id+date) (intelligence). Details are captured in each
+service's Prisma schema as they are ported.
+
+### 1.4 Kafka flows
+
+1. intelligence `finalizeChats` → topic `file-storage-request-event`, key `project-<projectId>`, value `FileStoreRequestEvent{projectId,sagaId,filePath,content,userId}`.
+2. workspace `FileStorageConsumer` (group `workspace-group`) saves to MinIO + `project_files`, writes `processed_events`, → topic `file-store-responses` value `FileStoreResponseEvent{sagaId,success,errorMessage,projectId}` (no key).
+3. intelligence `IntelligenceSagaResponseHandler` (group `intelligence-group`) updates `chat_events.status` by `saga_id`.
+
+### 1.5 Redis / MinIO
+
+- Redis: `route:project-<id>.<baseDomain>` = `<podIp>:5173`, TTL 6 h. Proxy reads `route:<hostname>`.
+- MinIO: bucket `starter-projects` prefix `react-vite-tailwind-daisyui-starter/` → bucket `projects` key `<projectId>/<path>`.
+  Java mixes `${minio.project-bucket}` (saveFile) and a constant `"projects"` (getFileContent) — same value assumed.
+
+### 1.6 Config keys found in Java → env vars
+
+| Java key | Used by | TS env var |
+|---|---|---|
+| `jwt.secretKey` (k8s `JWT_SECRET`) | all + gateway | `JWT_SECRET` |
+| `stripe.api.secret` (`STRIPE_API_KEY`) | account | `STRIPE_API_KEY` |
+| `stripe.webhook.secret` (`STRIPE_WEBHOOK_SECRET`) | account | `STRIPE_WEBHOOK_SECRET` |
+| `app.frontend.url` (`APP_FRONTEND_URL`) | account | `APP_FRONTEND_URL` |
+| `minio.url`, `minio.access-key`, `minio.secret-key`, `minio.project-bucket` | workspace | `MINIO_URL` (→ endpoint/port/ssl parsed), `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_PROJECT_BUCKET` |
+| `app.preview.namespace` / `domain` / `proxy-port` | workspace | `PREVIEW_NAMESPACE`, `PREVIEW_DOMAIN`, `PREVIEW_PROXY_PORT` |
+| `app.security.public-routes` | gateway | `PUBLIC_ROUTES` (comma list of ant patterns) |
+| `ACCOUNT_SERVICE_URI`, `WORKSPACE_SERVICE_URI` (Feign `url`) | workspace, intelligence | `ACCOUNT_SERVICE_URL`, `WORKSPACE_SERVICE_URL` |
+| `spring.datasource.*` (`DB_PASSWORD`) | account, workspace, intelligence | `DATABASE_URL` |
+| `spring.kafka.*` | workspace, intelligence | `KAFKA_BROKERS` |
+| `spring.data.redis.*` | workspace | `REDIS_URL` |
+| Spring AI `spring.ai.openai.*` (`AI_API_KEY`) | intelligence | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `server.port` / `context-path` | all | `PORT`, `CONTEXT_PATH` |
+
+Not in this repo (config repo): DB names/hosts, Kafka bootstrap, Redis host, MinIO URL, gateway routes, public routes,
+JSON (de)serialiser type mapping for Kafka. Placeholders live in each `.env.example`.
+
+## 2. Mapping decisions (Phase 1)
+
+- `AuthUtil`/`JwtAuthFilter` → `packages/common` `jwt.ts` + `buildApp` onRequest hook; `requireAuth`, `currentUser(req)`.
+- **JWT algorithm.** jjwt chooses HS256/384/512 by secret length when signing. TS *verifies* all three and *signs* HS256, which Java accepts for secrets ≥ 32 bytes. Secret is used as raw UTF-8 bytes (not base64), as in `Keys.hmacShaKeyFor`. Tested.
+- `ApiError.status` is serialised by Jackson as the enum **name** (`"NOT_FOUND"`), `timestamp` as ISO-8601 → same in TS.
+- `ProjectPermission`: names (`EDIT`) travel over HTTP, values (`project:edit`) are authorities. `parseProjectPermission` accepts both.
+- Feign `RequestInterceptor` (copies caller's bearer token) → explicit `CallContext {authorization, requestId}` passed to `ServiceClient`.
+- Eureka/Config server removed: env vars + k8s Service DNS names.
+- Spring actuator health path kept under the context path so existing k8s probes keep working; new `/health` and `/ready` added.
+- Unauthenticated access to protected routes returns **401** (Spring returned its default 403 with no entry point configured). Gateway already returns 401 so the frontend sees no change.
+- Tooling: pnpm 11 requires `allowBuilds` in `pnpm-workspace.yaml` (esbuild/prisma).
+
+## 3. Java bugs found while reading (and planned handling)
+
+| # | Bug | Plan |
+|---|---|---|
+| 1 | `finalizeChats` NPE when `usage == null` | treat as 0 |
+| 2 | ASSISTANT content hard-coded `"Assistant Message here..."` | store joined MESSAGE texts |
+| 3 | `PromptUtils`: `""\" + LocalDateTime.now() + ""\"` is literal text | build prompt via function with real time |
+| 4 | `IntelligenceSagaResponseHandler` failure branch only logs "Deleting event" | set `FAILED` |
+| 5 | Kafka publish happens before `chatEventRepository.saveAll` → response can arrive before event exists | save first, then publish |
+| 6 | Pod claim race in `claimAndStartNewPod` | `resourceVersion`-guarded patch / Redis lock |
+| 7 | `ProjectController`/`ProjectServiceImpl`: `@PreAuthorize("@security.canEditProject(#projectId)")` on methods whose parameter is named `id` → expression receives null → **update/delete always denied** (and `getUserProjectById` works only because param is `projectId`... it is `Long projectId`, ok) | TS checks permission with the real id |
+| 8 | `ProjectMemberController.inviteMember`: `@PathVariable @Valid InviteMemberRequest` (should be `@RequestBody`) → endpoint cannot work | TS reads JSON body |
+| 9 | `FileController` and internal file endpoints have **no project permission check** (any authenticated user can read any project's files) | add `requireProjectPermission('VIEW')` on public routes; internal routes keep JWT check |
+| 10 | `getFileTree` / `getFileContent` ignore soft-deleted projects | filter `deleted_at IS NULL` |
+| 11 | `ChatServiceImpl` uses `getReferenceById` → lazy proxy; no session ⇒ 500 | return `[]` |
+| 12 | `renewSubscriptionPeriod` mutates without `save`/`@Transactional` (no effect) | persist |
+| 13 | Webhook case labels `customer.subscription.completed` / `invoice.payment.failed` are not real Stripe event names (`.updated`, `invoice.payment_failed`) | handle real names, keep old as aliases |
+| 14 | `ProjectMemberServiceImpl` throws bare `RuntimeException`/`NoSuchElement` → 500 for expected cases ("Cannot invite yourself", member not found) | proper 400/404; owner removal rules copied (no owner protection exists in Java — noted, kept) |
+| 16 | `getCurrentSubscribedPlanByUser` returns `null` for users with no subscription → workspace `plan.maxProjects()` NPE, nobody could create a project without buying a plan (the unused `FREE_TIER_PROJECTS_ALLOWED = 100` shows the intent) | `/internal/v1/billing/current-plan` returns a free-tier plan (`FREE_TIER_*` env, default 100 projects / 100k tokens). `/api/me/subscription` keeps Java's all-null body |
+| 17 | Webhook signature failure → `RuntimeException` → 500; Stripe retries pointlessly | 400 |
+| 18 | Controller DTOs carry `@Email/@Size` but no `@Valid` → never enforced | signup enforces them (zod); login only requires non-empty strings so legacy accounts still work |
+| 15 | `JwtAuthFilter` prints the Authorization header to stdout | dropped (secret leak) |
+
+(Entries 7–9, 13, 14 will be confirmed/adjusted when the owning service is ported.)
+
+## 4. SSE format
+
+Spring's `ServerSentEvent.builder().data(x).build()` emits `data:{"text":"..."}\n\n` (no space after the colon, no
+`event:`/`id:`). TS will write the same bytes.
+
+## 5. Route parity table
+
+Filled in at the end of Phase 7 (see section 1.1 for the Java side).
+
+## 6. Phase 2 — account-service (done)
+
+- Layout: `services/account-service/src/{routes,services,repositories}`; repositories are interfaces with Prisma implementations, so services and routes are unit-tested with in-memory fakes (17 tests, incl. a real Stripe signature check) and the Prisma path was smoke-tested against Postgres (signup/login/current-plan/by-email/ready).
+- Prisma 7 (driver adapter `@prisma/adapter-pg`, generated client in `src/generated`, git-ignored; `prisma generate` runs in `build`/`typecheck`). `prisma` CLI pinned to 7.10.x (pnpm initially resolved an 8.0 RC).
+- Tables/columns follow Hibernate naming: `users`, `plan`, `subscription` (`stripe_customer_id`, `stripe_price_id`, `max_tokens_per_day`, `stripe_subscription_id`, `current_period_end`, ...). Ids are BIGINT (Prisma `BigInt`, converted to `number` in the repository layer). `created_at`/`updated_at` were app-managed by Hibernate (`@CreationTimestamp`), so the repositories set them. Schema changes use real Prisma migrations (`pnpm --filter <svc> migrate:dev`; `migrate:deploy` in prod). This project always uses fresh databases, never the old Java ones.
+- Env vars: see `services/account-service/.env.example`.
+- Behaviour kept: `/auth/**`, `/webhooks/**`, `/internal/**` need no JWT; `/internal/v1/billing/current-plan` still identifies the user from the forwarded bearer token (401 without it); `by-email` returns 200 + empty body when absent; case-insensitive lookup; `activateSubscription` is idempotent and creates an `INCOMPLETE` row; `invoice.paid` moves `PAST_DUE/INCOMPLETE` → `ACTIVE`.
+- Differences (deliberate): webhook accepts the real Stripe event names (`customer.subscription.updated`, `invoice.payment_failed`) in addition to the Java ones; soft-deleted users cannot log in; Stripe SDK errors surface as 500 like Java's RuntimeException.
+- `tokensUsedThisCycle` is always `null` (Java never populated it; it needs intelligence-service's `usage_logs`).
+
+## 6a. Comparison with lovable-config-server (read-only clone at ../lovable-config-server; no secrets read or copied)
+Ports and context paths match. Differences, our decided values kept:
+- Java gateway exposes `/api/v1/<service>/**` with StripPrefix=2; Java public routes were only `/api/v1/account/auth/login`, `/auth/signup`, `/webhooks/**`, `/api/v1/workspace/public/**`. The TS gateway offers an optional `API_PREFIX` env (default empty; `/api/v1` reproduces Java).
+- Java local DB names were `lovable-account-db` etc. on `localhost:9010`; k8s names `account_db` etc. (match ours).
+- Kafka k8s `kafka.lovable-core.svc.cluster.local:9092`; preview defaults domain `localhost`, namespace `shuttle-apps`, proxy port 8090 (k8s env `PREVIEW_DOMAIN`/`PREVIEW_NAMESPACE`/`PROXY_PORT`).
+- AI: Java used `google/gemini-3-flash-preview` via OpenRouter, temperature 0.2 -> `GEMINI_TEMPERATURE` default 0.2 in intelligence-service.
+- Hibernate `ddl-auto: update`, DB session timezone Asia/Kolkata (TS stores UTC timestamps).
+
+## 7. Phase 3 — workspace-service (done)
+Design: project create = DB tx (project + OWNER member), template copy outside the tx with compensation (purge rows + MinIO objects) on failure; permission lookups require a non-deleted project; public file routes require VIEW; internal tree/content require VIEW + JWT; deploy requires VIEW; members list enriched with username/name via account-service. File-store saga: `processed_events` idempotency, MinIO put + one DB tx (upsert + processed marker), response published to `file-store-responses` after commit. Deployment: Redis lock `lock:deploy:project-<id>`, optimistic-lock pod claim (merge patch with resourceVersion, 409 = lost race), exec steps as in Java, Vite poll 90x3s, route `route:project-<id>.<domain>` = `<podIp>:5173` TTL 21600, response `{previewUrl}`; pod deleted on failure.
+Java bugs fixed: member mapper left username/name null; soft-deleted projects counted toward the owned-project limit; deploy had no permission check; template copy not compensated on failure; file save and saga bookkeeping not atomic.
+Deliberate differences: 404 instead of 400 for "Project not found"; 503 when no idle runner; buckets created at workspace startup (`ensureBuckets`) instead of an init job; last-owner protection on member removal/role change; `previewUrl` field name kept; empty `application/json` bodies accepted (Spring did; Fastify returned 400) via a lenient parser in `buildApp`; `ensureTopics` only creates missing topics (kafkajs logged benign ERRORs otherwise).
+Infra note: MinIO images are no longer pullable from Docker Hub/Quay. Local compose uses `rustfs/rustfs:latest` (S3-compatible; override with `S3_IMAGE`). **`k8s/stateful/minio.yaml` (`minio/minio:latest`) and `k8s/infra/runner-pool.yaml` (`minio/mc`) will likely break the same way; decide on a replacement in phase 7.**

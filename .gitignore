@@ -22,3 +22,10 @@
 *.log
 *.tmp
 *.bak
+# TypeScript
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+services/*/src/generated
