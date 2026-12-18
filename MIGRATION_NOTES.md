@@ -213,3 +213,10 @@ Verified: against existing DBs, from completely fresh volumes (`docker compose d
 - Added an `ErrorBoundary` so a render crash shows the error instead of a blank white page.
 - The Code tab is now the default (preview needs a cluster) and shows the file the model is writing live ("Writing…"), new files appear in the tree immediately; after the generation the saved content is re-read.
 - 13 frontend tests (2 render tests with jsdom + StrictMode).
+
+### 11b. Frontend: Monaco code viewer
+- The Code tab uses `@monaco-editor/react` + `monaco-editor` 0.58 (read-only, `vs-dark`), replacing the custom `<pre>` viewer. Streaming files are shown live and the editor follows the last line while `Writing…`.
+- Monaco is bundled locally (`loader.config({ monaco })`, workers via Vite `?worker`), not loaded from a CDN, so it works offline and behind TLS-inspecting proxies. 0.58's package `exports` maps `monaco-editor/*` to `esm/vs/*.js`, so worker imports are `monaco-editor/language/json/json.worker?worker`, not `monaco-editor/esm/vs/...`.
+- The editor is `React.lazy`-loaded (about 4 MB chunk, about 1.1 MB gzip): login and home pages are unaffected.
+- TS/JS diagnostics are switched off (generated snippets import modules Monaco cannot resolve); highlighting stays. The TS service is typed via a cast because 0.58's d.ts only marks `languages.typescript` as deprecated.
+- jsdom tests mock `CodeEditor` (Monaco needs a real browser); real rendering was checked in headless Chrome.

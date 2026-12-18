@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import type { FileNode } from '../lib/types';
+
+const CodeEditor = lazy(() => import('./CodeEditor'));
 
 interface Props {
   projectId: number;
@@ -54,16 +56,14 @@ export function CodePanel({ projectId, files, selected, onSelect, refreshKey, li
           );
         })}
       </nav>
-      <div className="min-w-0 flex-1 overflow-auto bg-zinc-950">
+      <div className="relative min-w-0 flex-1 overflow-hidden bg-zinc-950">
         {!selected && <p className="p-6 text-sm text-zinc-400">Select a file to view it.</p>}
         {error && !showLive && <p className="p-6 text-sm text-red-400">{error}</p>}
-        {showLive && <div className="sticky top-0 bg-amber-500/10 px-4 py-1 text-xs text-amber-300">{live.done ? 'Edited just now' : 'Writing…'}</div>}
+        {showLive && <div className="absolute right-4 top-2 z-10 rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200">{live.done ? 'Edited just now' : 'Writing…'}</div>}
         {selected && shown !== null && (showLive || !error) && (
-          <pre className="p-4 text-xs leading-5 text-zinc-100">
-            {shown.split('\n').map((line, i) => (
-              <div key={i} className="flex"><span className="w-10 shrink-0 select-none pr-3 text-right text-zinc-600">{i + 1}</span><code className="whitespace-pre">{line}</code></div>
-            ))}
-          </pre>
+          <Suspense fallback={<p className="p-6 text-sm text-zinc-400">Loading editor…</p>}>
+            <div className="h-full"><CodeEditor path={selected} value={shown} streaming={!!showLive && !live.done} /></div>
+          </Suspense>
         )}
       </div>
     </div>

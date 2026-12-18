@@ -7,6 +7,11 @@ import { AuthProvider } from '../src/lib/auth';
 import { WorkspacePage } from '../src/pages/WorkspacePage';
 import { setToken } from '../src/lib/api';
 
+// Monaco needs a real browser (workers, canvas): swap the editor for a plain element in jsdom.
+vi.mock('../src/components/CodeEditor', () => ({
+  default: ({ path, value }: { path: string; value: string }) => <pre data-testid="editor" data-path={path}>{value}</pre>,
+}));
+
 const jwt = `h.${btoa(JSON.stringify({ sub: 'a@b.c', name: 'A', exp: Math.floor(Date.now() / 1000) + 600 }))}.s`;
 
 const signals: AbortSignal[] = [];
