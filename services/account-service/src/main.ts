@@ -10,7 +10,7 @@ import {
 import { accountRoutes } from './routes/index.js';
 import { AuthService } from './services/auth-service.js';
 import { PaymentService } from './services/payment-service.js';
-import { createStripeGateway } from './services/stripe-gateway.js';
+import { createDisabledStripeGateway, createStripeGateway } from './services/stripe-gateway.js';
 import { SubscriptionService } from './services/subscription-service.js';
 
 const config = loadConfig();
@@ -36,7 +36,7 @@ const app = await buildApp({
   // The payments service needs the app logger, which exists only after the app is built.
   routes: async (instance) => {
     const payments = new PaymentService(
-      createStripeGateway(config.STRIPE_API_KEY, config.STRIPE_WEBHOOK_SECRET),
+      config.STRIPE_DISABLED ? createDisabledStripeGateway() : createStripeGateway(config.STRIPE_API_KEY!, config.STRIPE_WEBHOOK_SECRET!),
       users,
       plans,
       subscriptions,

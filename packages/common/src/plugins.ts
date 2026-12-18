@@ -132,6 +132,9 @@ export async function buildApp(opts: AppOptions) {
     logger: opts.logLevel === 'silent' ? false : { level: opts.logLevel ?? 'info' },
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
+    // Joining a Kafka consumer group can wait for a previous (killed) member's session to expire (kafkajs: 30s),
+    // which is longer than avvio's 10s default and crashed restarts with 'Plugin did not start in time'.
+    pluginTimeout: 90_000,
     ...opts.fastifyOptions,
   }).withTypeProvider<ZodTypeProvider>();
 

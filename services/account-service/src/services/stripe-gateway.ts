@@ -1,3 +1,4 @@
+import { HttpError } from '@lovable/common';
 import Stripe from 'stripe';
 
 /** Thin seam over the Stripe SDK so the payment logic can be unit-tested without network access. */
@@ -17,4 +18,12 @@ export function createStripeGateway(apiKey: string, webhookSecret: string): Stri
     retrieveSubscription: (id) => stripe.subscriptions.retrieve(id),
     constructEvent: (rawBody, signature) => stripe.webhooks.constructEvent(rawBody, signature, webhookSecret),
   };
+}
+
+/** Used when STRIPE_DISABLED=true: the Stripe code stays in place, every call answers 503. */
+export function createDisabledStripeGateway(): StripeGateway {
+  const off = (): never => {
+    throw new HttpError('SERVICE_UNAVAILABLE', 'Payments are disabled (STRIPE_DISABLED=true)');
+  };
+  return { createCheckoutSession: off, createPortalSession: off, retrieveSubscription: off, constructEvent: off };
 }

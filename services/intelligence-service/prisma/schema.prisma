@@ -1,0 +1,67 @@
+// Port of the Java intelligence-service entities (table/column names match Hibernate's naming).
+// Fresh database managed by Prisma migrations (`pnpm --filter @lovable/intelligence-service migrate:dev -- --name <change>`).
+// Improvements over Hibernate's output: DB-side timestamp defaults, indexes for the history query and the
+// saga lookup (Java scanned chat_events for every Kafka response), UNIQUE(saga_id).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model ChatSession {
+  projectId BigInt    @map("project_id")
+  userId    BigInt    @map("user_id")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  messages  ChatMessage[]
+
+  @@id([projectId, userId])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id         BigInt      @id @default(autoincrement())
+  projectId  BigInt      @map("project_id")
+  userId     BigInt      @map("user_id")
+  role       String      @db.VarChar(255)
+  content    String?     @db.Text
+  tokensUsed Int?        @map("tokens_used")
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  session    ChatSession @relation(fields: [projectId, userId], references: [projectId, userId])
+  events     ChatEvent[]
+
+  @@index([projectId, userId, createdAt], map: "idx_chat_messages_session_created")
+  @@map("chat_messages")
+}
+
+model ChatEvent {
+  id            BigInt      @id @default(autoincrement())
+  chatMessageId BigInt      @map("chat_message_id")
+  type          String      @db.VarChar(255)
+  sequenceOrder Int         @map("sequence_order")
+  content       String?     @db.Text
+  filePath      String?     @map("file_path") @db.VarChar(255)
+  metadata      String?     @db.Text
+  sagaId        String?     @unique @map("saga_id") @db.VarChar(255)
+  status        String?     @db.VarChar(255)
+  chatMessage   ChatMessage @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
+
+  @@index([chatMessageId, sequenceOrder], map: "idx_chat_events_message_seq")
+  @@map("chat_events")
+}
+
+model UsageLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt   @map("user_id")
+  date       DateTime @db.Date
+  tokensUsed Int      @default(0) @map("tokens_used")
+
+  @@unique([userId, date])
+  @@map("usage_logs")
+}
