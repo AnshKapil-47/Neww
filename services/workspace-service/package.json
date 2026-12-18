@@ -12,6 +12,7 @@
     "test": "vitest run",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
+    "seed:template": "node scripts/seed-template.mjs",
     "start": "node dist/main.js"
   },
   "dependencies": {
