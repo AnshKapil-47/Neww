@@ -1,32 +1,42 @@
+# Secrets: real env files never go in git, the .example files do
 .env
+.env.*
+!.env.example
 
-/node_modules
-/dist
-/build
-/.vscode
-/.idea
-.DS_Store
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Generated Prisma clients (recreated by `prisma generate` in build/typecheck)
+services/*/src/generated/
+
+# Logs, temp and editor files
 *.log
 *.tmp
 *.bak
 *.swp
 *.swo
+.DS_Store
+.vscode/
+.idea/
+*.iml
+e2e/.logs/
 
+# pnpm
+.pnpm-store/
 
-/target
+# Java leftovers (legacy-java/ is read-only reference until it is deleted)
+target/
 *.class
 *.jar
 *.war
 *.ear
-*.iml
-*.log
-*.tmp
-*.bak
-# TypeScript
-node_modules
-dist
-coverage
-*.tsbuildinfo
 
-services/*/src/generated
-e2e/.logs/
+# Old Java sources (read-only reference, deleted at the end of the migration)
+/legacy-java/
+
+# Read-only clone of the old Java config repo (lives next to this repo; may contain secrets)
+lovable-config-server/
