@@ -9,23 +9,31 @@ interface Props {
   onSelect: (path: string) => void;
   /** bumps when files may have changed (after a generation) so the open file is re-read */
   refreshKey: number;
+  /** file being streamed by the model; overrides the saved content of that path */
+  live?: { path: string; content: string; done: boolean } | null;
 }
 
-export function CodePanel({ projectId, files, selected, onSelect, refreshKey }: Props) {
+export function CodePanel({ projectId, files, selected, onSelect, refreshKey, live }: Props) {
   const [content, setContent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const sorted = useMemo(() => [...files].map((f) => f.path).sort((a, b) => a.localeCompare(b)), [files]);
+  const sorted = useMemo(() => {
+    const paths = new Set(files.map((f) => f.path));
+    if (live) paths.add(live.path); // a file the model is creating shows up in the tree immediately
+    return [...paths].sort((a, b) => a.localeCompare(b));
+  }, [files, live]);
+  const showLive = live && live.path === selected;
+  const shown = showLive ? live.content : content;
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || (live && live.path === selected && !live.done)) return; // streaming: nothing to fetch yet
     let cancelled = false;
     setError(null);
     api.fileContent(projectId, selected)
       .then((c) => !cancelled && setContent(c))
       .catch((e) => !cancelled && (setContent(null), setError(e instanceof ApiError ? e.message : 'Could not load the file')));
     return () => { cancelled = true; };
-  }, [projectId, selected, refreshKey]);
+  }, [projectId, selected, refreshKey, live?.done]);
 
   return (
     <div className="flex h-full min-h-0">
@@ -48,10 +56,11 @@ export function CodePanel({ projectId, files, selected, onSelect, refreshKey }: 
       </nav>
       <div className="min-w-0 flex-1 overflow-auto bg-zinc-950">
         {!selected && <p className="p-6 text-sm text-zinc-400">Select a file to view it.</p>}
-        {error && <p className="p-6 text-sm text-red-400">{error}</p>}
-        {selected && content !== null && !error && (
+        {error && !showLive && <p className="p-6 text-sm text-red-400">{error}</p>}
+        {showLive && <div className="sticky top-0 bg-amber-500/10 px-4 py-1 text-xs text-amber-300">{live.done ? 'Edited just now' : 'Writing…'}</div>}
+        {selected && shown !== null && (showLive || !error) && (
           <pre className="p-4 text-xs leading-5 text-zinc-100">
-            {content.split('\n').map((line, i) => (
+            {shown.split('\n').map((line, i) => (
               <div key={i} className="flex"><span className="w-10 shrink-0 select-none pr-3 text-right text-zinc-600">{i + 1}</span><code className="whitespace-pre">{line}</code></div>
             ))}
           </pre>

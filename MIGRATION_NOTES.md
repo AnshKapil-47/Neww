@@ -207,3 +207,9 @@ Verified: against existing DBs, from completely fresh volumes (`docker compose d
 - **CORS (gateway):** allowed origins are now `http://doprogram.xyz`, `http://www.doprogram.xyz`, `http://localhost:5173` (vite dev), `http://127.0.0.1:5173`, `http://localhost:4173` (vite preview); methods GET/POST/PUT/PATCH/DELETE/OPTIONS; credentials; max-age 3600; request headers reflected; `x-request-id` is exposed. Override with `CORS_ORIGINS`. Add https origins when the site gets TLS.
 - Tests: 11 unit tests (parser, SSE frames, JWT decode, project name) + 3 e2e tests that run the real client code (`api`, `streamChat`, `parseStream`) against the live gateway and check preflights for the three local origins. Production build verified (`vite build`, 61 kB gzip JS).
 - Not verified: visual behaviour in a real browser (no browser available to me), the preview iframe (needs a cluster), mobile layout (the workspace is desktop-only for now). Phase 7 will add a Dockerfile (nginx, port 80, matches `k8s/services/frontend.yaml`) and a workflow.
+
+### 11a. Frontend fixes after first manual run
+- **Bug:** pressing Build created the project but the chat never answered. Cause: `ChatPanel` aborted its stream request in an unmount cleanup; React StrictMode (dev) mounts, unmounts and re-mounts, which aborted the auto-sent first prompt (`net::ERR_ABORTED`, nothing saved server-side). Fixed (no abort on unmount; the Stop button still aborts) and covered by a render test. Found by driving the real dev server with headless Chrome + the live backend and real Gemini.
+- Added an `ErrorBoundary` so a render crash shows the error instead of a blank white page.
+- The Code tab is now the default (preview needs a cluster) and shows the file the model is writing live ("Writing…"), new files appear in the tree immediately; after the generation the saved content is re-read.
+- 13 frontend tests (2 render tests with jsdom + StrictMode).

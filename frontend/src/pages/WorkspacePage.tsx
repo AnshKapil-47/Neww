@@ -15,9 +15,10 @@ export function WorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<FileNode[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'preview' | 'code'>('preview');
+  const [tab, setTab] = useState<'preview' | 'code'>('code');
   const [refreshKey, setRefreshKey] = useState(0);
   const [showMembers, setShowMembers] = useState(false);
+  const [liveFile, setLiveFile] = useState<{ path: string; content: string; done: boolean } | null>(null);
   const polls = useRef<number[]>([]);
 
   useEffect(() => {
@@ -35,6 +36,12 @@ export function WorkspacePage() {
     polls.current = [0, 1500, 4000, 9000].map((ms) => window.setTimeout(() => { void loadFiles(); setRefreshKey((k) => k + 1); }, ms));
   }, [loadFiles]);
   useEffect(() => () => polls.current.forEach(clearTimeout), []);
+
+  // While the model writes a file, show it in the Code tab as it appears.
+  const onLiveFile = useCallback((f: { path: string; content: string; done: boolean } | null) => {
+    setLiveFile(f);
+    if (f) { setSelected(f.path); setTab('code'); }
+  }, []);
 
   const openFile = useCallback((path: string) => { setSelected(path); setTab('code'); }, []);
 
@@ -59,7 +66,7 @@ export function WorkspacePage() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="w-[380px] shrink-0 border-r border-zinc-200"><ChatPanel projectId={id} canEdit={canEdit} initialPrompt={initialPrompt} onGenerated={onGenerated} onOpenFile={openFile} /></aside>
+        <aside className="w-[380px] shrink-0 border-r border-zinc-200"><ChatPanel projectId={id} canEdit={canEdit} initialPrompt={initialPrompt} onGenerated={onGenerated} onOpenFile={openFile} onLiveFile={onLiveFile} /></aside>
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex gap-1 border-b border-zinc-200 px-3 pt-2">
             {(['preview', 'code'] as const).map((t) => (
@@ -67,7 +74,7 @@ export function WorkspacePage() {
             ))}
           </div>
           <div className="min-h-0 flex-1">
-            {tab === 'preview' ? <PreviewPanel projectId={id} canDeploy={canEdit} /> : <CodePanel projectId={id} files={files} selected={selected} onSelect={setSelected} refreshKey={refreshKey} />}
+            {tab === 'preview' ? <PreviewPanel projectId={id} canDeploy={canEdit} /> : <CodePanel projectId={id} files={files} selected={selected} onSelect={setSelected} refreshKey={refreshKey} live={liveFile} />}
           </div>
         </section>
       </div>

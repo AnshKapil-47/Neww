@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { parseStream, segmentsFromEvents, type Segment } from '../lib/parse';
 import { streamChat } from '../lib/stream';
@@ -13,9 +14,11 @@ interface Props {
   /** called after a generation: the saga stores files asynchronously, so the parent re-polls the file list */
   onGenerated: () => void;
   onOpenFile: (path: string) => void;
+  /** the file the model is writing right now (null when idle): lets the Code tab show it live */
+  onLiveFile?: (file: { path: string; content: string; done: boolean } | null) => void;
 }
 
-export function ChatPanel({ projectId, canEdit, initialPrompt, onGenerated, onOpenFile }: Props) {
+export function ChatPanel({ projectId, canEdit, initialPrompt, onGenerated, onOpenFile, onLiveFile }: Props) {
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [streamText, setStreamText] = useState('');
@@ -25,6 +28,8 @@ export function ChatPanel({ projectId, canEdit, initialPrompt, onGenerated, onOp
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const startedInitial = useRef(false);
+  const nav = useNavigate();
+  const location = useLocation();
 
   const loadHistory = useCallback(async () => {
     try {
@@ -35,8 +40,7 @@ export function ChatPanel({ projectId, canEdit, initialPrompt, onGenerated, onOp
   }, [projectId]);
 
   useEffect(() => void loadHistory(), [loadHistory]);
-  useEffect(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), [history, streamText, pendingUser]);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => void bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' }), [history, streamText, pendingUser]);
 
   const send = useCallback(
     async (text: string) => {
@@ -70,12 +74,19 @@ export function ChatPanel({ projectId, canEdit, initialPrompt, onGenerated, onOp
   useEffect(() => {
     if (initialPrompt && canEdit && !startedInitial.current) {
       startedInitial.current = true;
-      window.history.replaceState({}, ''); // do not resend on reload
+      nav(location.pathname, { replace: true, state: null }); // do not resend the prompt on reload
       void send(initialPrompt);
     }
-  }, [initialPrompt, canEdit, send]);
+  }, [initialPrompt, canEdit, send, nav, location.pathname]);
 
   const live: Segment[] = parseStream(streamText);
+  const lastFile = [...live].reverse().find((s) => s.kind === 'file');
+  const liveKey = lastFile && lastFile.kind === 'file' ? `${lastFile.path}|${lastFile.content.length}|${lastFile.done}` : '';
+  useEffect(() => {
+    if (!onLiveFile) return;
+    if (pendingUser && lastFile && lastFile.kind === 'file') onLiveFile({ path: lastFile.path, content: lastFile.content, done: lastFile.done });
+    else if (!pendingUser) onLiveFile(null);
+  }, [liveKey, pendingUser]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
