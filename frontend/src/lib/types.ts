@@ -16,6 +16,21 @@ export interface Member {
   projectRole: ProjectRole;
   invitedAt: string | null;
 }
+export interface Plan {
+  id: number | null;
+  name: string | null;
+  maxProjects: number | null;
+  maxTokensPerDay: number | null;
+  unlimitedAi: boolean | null;
+  price: string | null;
+}
+/** GET /account/api/me/subscription */
+export interface Subscription {
+  plan: Plan | null;
+  status: string | null;
+  currentPeriodEnd: string | null;
+  tokensUsedThisCycle: number | null;
+}
 export interface FileNode {
   path: string;
 }

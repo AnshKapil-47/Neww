@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, setToken, setUnauthorizedHandler } from './api';
+import { setPrefsScope } from './prefs';
 
 const KEY = 'lovable.token';
 
@@ -27,19 +28,28 @@ export function decodeSession(token: string): Session | null {
   }
 }
 
+/** "Ada Lovelace" -> "Ada"; falls back to the part of the email before the @. */
+export function firstName(s: Pick<Session, 'name' | 'username'>): string {
+  const base = (s.name?.trim() || s.username.split('@')[0] || 'there').split(/\s+/)[0] ?? 'there';
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => {
     const stored = localStorage.getItem(KEY);
     const s = stored ? decodeSession(stored) : null;
     setToken(s?.token ?? null);
+    setPrefsScope(s?.username ?? null);
     return s;
   });
 
   const apply = useCallback((token: string | null) => {
-    setToken(token);
-    if (token) localStorage.setItem(KEY, token);
+    const next = token ? decodeSession(token) : null;
+    setToken(next ? token : null);
+    setPrefsScope(next?.username ?? null);
+    if (next && token) localStorage.setItem(KEY, token);
     else localStorage.removeItem(KEY);
-    setSession(token ? decodeSession(token) : null);
+    setSession(next);
   }, []);
 
   useEffect(() => setUnauthorizedHandler(() => apply(null)), [apply]);

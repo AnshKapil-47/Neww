@@ -2,16 +2,207 @@
 @tailwind components;
 @tailwind utilities;
 
-body { @apply bg-white text-zinc-900 antialiased; }
-.hero-bg {
-  background:
-    radial-gradient(60% 50% at 20% 100%, rgba(99, 102, 241, 0.35), transparent 70%),
-    radial-gradient(50% 45% at 55% 105%, rgba(236, 72, 153, 0.4), transparent 70%),
-    radial-gradient(45% 45% at 90% 100%, rgba(249, 115, 22, 0.35), transparent 70%),
-    #fafafa;
+/*
+ * Design tokens. Values are oklch "L C H" triplets (see tailwind.config.js for the class names).
+ * Light and dark follow the same layering as the real product: depth < base < canvas < surface.
+ */
+:root {
+  color-scheme: light;
+  --bg-depth: 95.49% 0 107;
+  --bg-base: 96.99% 0 107;
+  --bg-primary: 98.51% 0 107;
+  --bg-secondary: 99.99% 0 107;
+  --bg-inverse: 14% 0 0;
+  --paper: 98.53% 0.0029 84.56;
+  --well: 97.25% 0.0067 97.35;
+
+  --heading: 22.21% 0 0;
+  --fg-primary: 18% 0 0;
+  --fg-secondary: 30% 0.001 107;
+  --fg-tertiary: 50% 0.001 107;
+  --fg-quaternary: 69% 0.001 107;
+  --fg-inverse: 98.51% 0 89.88;
+
+  --border: 92.4% 0.004 95;
+  --border-strong: 86% 0.004 95;
+  --ring-color: 40% 0 0;
+
+  --accent: 52.43% 0.2396 264.41;
+  --fg-accent: 43.93% 0.2138 264.41;
+  --destructive: 58.53% 0.2203 26.56;
+  --fg-destructive: 49.84% 0.197 26.56;
+  --positive: 54.42% 0.1689 138.23;
+  --fg-positive: 45.82% 0.1382 138.23;
+  --attention: 76.15% 0.16 72;
+  --fg-attention: 49.84% 0.1068 72;
+
 }
-.btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
-.btn-dark { @apply bg-zinc-900 text-white hover:bg-zinc-700; }
-.btn-ghost { @apply text-zinc-700 hover:bg-zinc-100; }
-.btn-outline { @apply border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50; }
-.input { @apply w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10; }
+
+.dark {
+  color-scheme: dark;
+  --bg-depth: 20.42% 0.002 107;
+  --bg-base: 23% 0.002 107;
+  --bg-primary: 24.74% 0.002 107;
+  --bg-secondary: 27.2% 0.002 107;
+  --bg-inverse: 97% 0 0;
+  --paper: 20.42% 0.002 107;
+  --well: 27.2% 0.002 107;
+
+  --heading: 100% 0 0;
+  --fg-primary: 96% 0 0;
+  --fg-secondary: 90.95% 0.002 107;
+  --fg-tertiary: 72.34% 0.002 107;
+  --fg-quaternary: 56.74% 0.002 107;
+  --fg-inverse: 23.85% 0.004 106.68;
+
+  --border: 33% 0.004 107;
+  --border-strong: 41% 0.004 107;
+  --ring-color: 100% 0 0;
+
+  --accent: 58% 0.22 264.41;
+  --fg-accent: 70.62% 0.1391 264.41;
+  --destructive: 62% 0.21 26.56;
+  --fg-destructive: 76.15% 0.1564 26.56;
+  --positive: 58% 0.16 138.23;
+  --fg-positive: 72.92% 0.155 138.23;
+  --attention: 76.15% 0.16 72;
+  --fg-attention: 76.15% 0.16 72;
+
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-canvas font-sans text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss03';
+  }
+  ::selection {
+    background: oklch(var(--accent) / 0.25);
+  }
+  :focus-visible {
+    outline: 2px solid oklch(var(--accent) / 0.65);
+    outline-offset: 2px;
+  }
+  /* Quiet, thin scrollbars that follow the theme */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(var(--fg-quaternary) / 0.45) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: oklch(var(--fg-quaternary) / 0.4);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: oklch(var(--fg-quaternary) / 0.7);
+    background-clip: content-box;
+    border: 3px solid transparent;
+  }
+  input[type='password']::-ms-reveal {
+    display: none;
+  }
+}
+
+@layer components {
+  /* The headline style used across the marketing pages: heavy weight, tight tracking */
+  .display {
+    @apply font-semibold text-fg-heading;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+  .shimmer-text {
+    background: linear-gradient(90deg, oklch(var(--fg-quaternary)) 0%, oklch(var(--fg-primary)) 50%, oklch(var(--fg-quaternary)) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* The hero artwork itself is components/HeroArt.tsx; this is its slow one-off drift. */
+@keyframes hero-drift {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  25% {
+    transform: translate(2.4%, -1.6%) scale(1.09);
+  }
+  50% {
+    transform: translate(-1.2%, 2%) scale(1.12);
+  }
+  75% {
+    transform: translate(-2.8%, -0.8%) scale(1.06);
+  }
+}
+.hero-drift {
+  animation: hero-drift 40s ease-in-out 1;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-drift {
+    animation: none;
+  }
+}
+
+/* Marquee pauses while hovered or when the user prefers less motion */
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Prose styling for assistant messages (rendered markdown) */
+.chat-prose > * + * {
+  margin-top: 0.6rem;
+}
+.chat-prose ul {
+  list-style: disc;
+  padding-left: 1.15rem;
+}
+.chat-prose ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.chat-prose li + li {
+  margin-top: 0.25rem;
+}
+.chat-prose code:not(pre code) {
+  @apply rounded-md bg-fg/[0.07] px-1.5 py-0.5 font-mono text-[0.85em];
+}
+
+/* Resizable split handle */
+.split-handle {
+  position: relative;
+  width: 1px;
+  background: oklch(var(--border));
+  cursor: col-resize;
+  touch-action: none;
+}
+.split-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.split-handle:hover,
+.split-handle[data-dragging='true'] {
+  background: oklch(var(--accent) / 0.7);
+  box-shadow: 0 0 0 1px oklch(var(--accent) / 0.7);
+}

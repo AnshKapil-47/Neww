@@ -43,3 +43,43 @@ export const languageFor = (path: string): string => {
     default: return 'plaintext';
   }
 };
+
+// Editor themes that match the app's light and dark surfaces (colours are the same tokens as src/index.css, as hex).
+monaco.editor.defineTheme('lovable-light', {
+  base: 'vs',
+  inherit: true,
+  rules: [],
+  colors: {
+    'editor.background': '#ffffff',
+    'editor.foreground': '#2e2e2d',
+    'editorLineNumber.foreground': '#b4b4b1',
+    'editorLineNumber.activeForeground': '#636363',
+    'editor.lineHighlightBackground': '#00000000',
+    'editor.lineHighlightBorder': '#00000000',
+    'editorIndentGuide.background1': '#efeeea',
+    'editorIndentGuide.activeBackground1': '#d9d8d3',
+    'editor.selectionBackground': '#1f55f126',
+    'editorCursor.foreground': '#1f55f1',
+    'scrollbarSlider.background': '#00000014',
+    'scrollbarSlider.hoverBackground': '#00000026',
+  },
+});
+monaco.editor.defineTheme('lovable-dark', {
+  base: 'vs-dark',
+  inherit: true,
+  rules: [],
+  colors: {
+    'editor.background': '#212120',
+    'editor.foreground': '#e1e1e0',
+    'editorLineNumber.foreground': '#5a5a58',
+    'editorLineNumber.activeForeground': '#a6a6a4',
+    'editor.lineHighlightBackground': '#00000000',
+    'editor.lineHighlightBorder': '#00000000',
+    'editorIndentGuide.background1': '#2e2e2d',
+    'editorIndentGuide.activeBackground1': '#42423f',
+    'editor.selectionBackground': '#749df73d',
+    'editorCursor.foreground': '#749df7',
+    'scrollbarSlider.background': '#ffffff14',
+    'scrollbarSlider.hoverBackground': '#ffffff26',
+  },
+});

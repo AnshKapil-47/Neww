@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ChatMessage, FileNode, Member, Project, ProjectRole, ProjectSummary } from './types';
+import type { ApiErrorBody, ChatMessage, FileNode, Member, Project, ProjectRole, ProjectSummary, Subscription } from './types';
 
 const BASE = ((import.meta.env['VITE_API_URL'] as string | undefined) ?? 'http://localhost:8080').replace(/\/+$/, '');
 const PREFIX = ((import.meta.env['VITE_API_PREFIX'] as string | undefined) ?? '').replace(/\/+$/, '');
@@ -58,6 +58,9 @@ export const api = {
   signup: (username: string, name: string, password: string) => json<AuthResult>('/account/auth/signup', post({ username, name, password })),
   login: (username: string, password: string) => json<AuthResult>('/account/auth/login', post({ username, password })),
 
+  subscription: () => json<Subscription>('/account/api/me/subscription'),
+  billingPortal: () => json<{ portalUrl: string | null }>('/account/api/payments/portal', post()),
+
   listProjects: () => json<ProjectSummary[]>('/workspace/projects'),
   createProject: (name: string) => json<Project>('/workspace/projects', post({ name })),
   getProject: (id: number) => json<ProjectSummary>(`/workspace/projects/${id}`),
@@ -70,6 +73,7 @@ export const api = {
 
   members: (id: number) => json<Member[]>(`/workspace/projects/${id}/members`),
   invite: (id: number, username: string, role: Exclude<ProjectRole, 'OWNER'>) => json<Member>(`/workspace/projects/${id}/members`, post({ username, role })),
+  updateMemberRole: (id: number, userId: number, role: Exclude<ProjectRole, 'OWNER'>) => json<Member>(`/workspace/projects/${id}/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
   removeMember: async (id: number, userId: number) => void (await request(`/workspace/projects/${id}/members/${userId}`, { method: 'DELETE' })),
 
   chatHistory: (id: number) => json<ChatMessage[]>(`/intelligence/chat/projects/${id}`),

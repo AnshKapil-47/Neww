@@ -8,5 +8,5 @@
     "types": ["node"],
     "jsx": "react-jsx"
   },
-  "include": ["*.ts", "../frontend/src/lib/*.ts", "../frontend/src/lib/*.tsx"]
+  "include": ["*.ts", "../frontend/src/lib/api.ts", "../frontend/src/lib/stream.ts", "../frontend/src/lib/parse.ts", "../frontend/src/lib/types.ts"]
 }
